@@ -1,0 +1,10 @@
+services:
+  - type: web
+    name: math-qbank
+    env: docker
+    plan: free
+    dockerfilePath: Dockerfile.cpu
+    healthCheckPath: /health
+    envVars:
+      - key: DATABASE_URL
+        sync: false

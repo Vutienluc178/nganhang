@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Quản lý Ngân hàng Câu hỏi Toán</title>
+  <style>
+    body { font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; margin: 32px auto; max-width: 1100px; line-height: 1.55; }
+    h1 { margin-bottom: 4px; }
+    .sub { color: #666; margin-top: 0; }
+    .row { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+    .panel { background: #f6f7f9; padding: 12px 14px; border-radius: 10px; }
+    input, select, textarea { width: 100%; padding: 8px; margin: 4px 0 8px 0; }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { border-bottom: 1px solid #eee; padding: 8px; text-align: left; vertical-align: top; }
+    button { padding: 8px 12px; border: 1px solid #ccc; border-radius: 8px; background: white; cursor: pointer; }
+    button.primary { background: #2563eb; color: white; border: none; }
+    .tag { background: #eef; padding: 2px 6px; border-radius: 6px; margin-right: 6px; }
+    .wrap { word-wrap: break-word; }
+    .small { font-size: 12px; color: #666; }
+  </style>
+</head>
+<body>
+  <h1>📚 Quản lý Ngân hàng Câu hỏi Toán</h1>
+  <p class="sub">MVP: CRUD câu hỏi, import LaTeX, export LaTeX, lọc nhanh, dịch VI→EN theo glossary.</p>
+
+  <div class="panel">
+    <div class="row">
+      <div>
+        <label>Lớp</label>
+        <select id="grade"><option>10</option><option>11</option><option selected>12</option></select>
+        <label>Chủ đề</label>
+        <input id="topic" placeholder="VD: Hàm bậc hai" />
+        <label>Độ khó (1-5)</label>
+        <input id="difficulty" type="number" value="2" />
+      </div>
+      <div>
+        <label>Tags (phân cách bởi dấu phẩy)</label>
+        <input id="tags" placeholder="ham-bac-hai, parabol" />
+        <label>Nguồn</label>
+        <input id="source" placeholder="SGK, đề minh họa..." />
+      </div>
+    </div>
+    <label>Đề bài (có thể dùng LaTeX)</label>
+    <textarea id="stem" placeholder="Ví dụ: Tìm tọa độ đỉnh của đồ thị hàm số y = ax^2 + bx + c..."></textarea>
+
+    <div class="row">
+      <div><label>Phương án A</label><input id="optA" /></div>
+      <div><label>Phương án B</label><input id="optB" /></div>
+      <div><label>Phương án C</label><input id="optC" /></div>
+      <div><label>Phương án D</label><input id="optD" /></div>
+    </div>
+    <div class="row">
+      <div><label>Đáp án đúng</label>
+        <select id="answer"><option>A</option><option>B</option><option>C</option><option>D</option></select>
+      </div>
+      <div><label>Lời giải/giải thích</label><input id="explain" /></div>
+    </div>
+    <button id="createBtn" class="primary">Thêm câu hỏi</button>
+    <button id="translateBtn">Dịch đề sang EN</button>
+    <span id="status" class="small"></span>
+    <div id="transOut" class="small"></div>
+  </div>
+
+  <h2>🔎 Tìm kiếm nhanh</h2>
+  <div class="panel">
+    <input id="search" placeholder="từ khóa / tag / chủ đề...">
+    <button id="findBtn">Tìm</button>
+  </div>
+
+  <h2>Danh sách câu hỏi</h2>
+  <table id="tbl">
+    <thead><tr><th>ID</th><th>Lớp</th><th>Chủ đề</th><th>Độ khó</th><th>Tags</th><th class="wrap">Đề</th><th>Đáp án</th><th>Hành động</th></tr></thead>
+    <tbody></tbody>
+  </table>
+
+  <h2>📥 Import LaTeX</h2>
+  <div class="panel">
+    <textarea id="latex" placeholder='\begin{ex}
+Cho hàm số ...
+A) ...
+B) ...
+C) ...
+D) ...
+\end{ex}'></textarea>
+    <button id="importBtn">Import</button>
+  </div>
+
+  <h2>📤 Export LaTeX</h2>
+  <div class="panel">
+    <input id="ids" placeholder="Nhập danh sách ID, ví dụ: 5,4,3" />
+    <button id="exportBtn">Xuất</button>
+    <pre id="latexOut" style="white-space: pre-wrap;"></pre>
+  </div>
+
+  <script>
+    const $ = id => document.getElementById(id);
+    const api = (p, opt={}) => fetch(p, opt).then(r=>r.json());
+    const status = (m) => $("status").textContent = m || "";
+
+    async function createQuestion(){
+      const payload = {
+        grade: $("grade").value.trim(),
+        subject: "Toan",
+        topic: $("topic").value.trim(),
+        difficulty: parseInt($("difficulty").value || "2"),
+        tags: $("tags").value.trim(),
+        stem: $("stem").value.trim(),
+        options: {A:$("optA").value, B:$("optB").value, C:$("optC").value, D:$("optD").value},
+        answer: $("answer").value,
+        explanation: $("explain").value,
+        source: $("source").value
+      };
+      status("Đang thêm...");
+      const res = await api("/api/questions", {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify(payload)});
+      status("Đã thêm ID " + res.id);
+      await loadList();
+    }
+
+    async function loadList(){
+      const q = $("search").value.trim();
+      const res = await api("/api/questions" + (q?("?q="+encodeURIComponent(q)):""));
+      const tb = $("tbl").querySelector("tbody");
+      tb.innerHTML = res.map(r => `
+        <tr>
+          <td>${r.id}</td><td>${r.grade}</td><td>${r.topic||""}</td><td>${r.difficulty}</td>
+          <td>${(r.tags||"").split(",").map(t=>t?`<span class='tag'>${t.trim()}</span>`:"").join(" ")}</td>
+          <td class="wrap">${r.stem}</td>
+          <td>${r.answer}</td>
+          <td><button onclick="del(${r.id})">Xóa</button></td>
+        </tr>`).join("");
+    }
+
+    async function del(id){
+      if(!confirm("Xóa câu "+id+" ?")) return;
+      await api("/api/questions/"+id, {method:"DELETE"});
+      await loadList();
+    }
+
+    async function importLatex(){
+      const txt = $("latex").value;
+      const res = await fetch("/api/import/latex", {method:"POST", headers:{"Content-Type":"text/plain"}, body: txt});
+      alert("Đã import: " + res.imported + " câu. IDs: " + (res.ids||[]).join(","));
+      await loadList();
+    }
+
+    async function exportLatex(){
+      const ids = $("ids").value.split(",").map(x=>parseInt(x.trim())).filter(x=>!isNaN(x));
+      const res = await fetch("/api/export/latex", {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify(ids)}).then(r=>r.json());
+      $("latexOut").textContent = res.latex || "";
+    }
+
+    async function translateVI(){
+      const txt = $("stem").value.trim();
+      if(!txt){ status("Điền đề trước"); return; }
+      status("Đang dịch...");
+      const res = await fetch("/api/translate", {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify(txt)}).then(r=>r.json());
+      $("transOut").textContent = "EN: " + (res.en || "");
+      status("Xong.");
+    }
+
+    $("createBtn").onclick = createQuestion;
+    $("findBtn").onclick = loadList;
+    $("importBtn").onclick = importLatex;
+    $("exportBtn").onclick = exportLatex;
+    $("translateBtn").onclick = translateVI;
+
+    loadList();
+  </script>
+</body>
+</html>
